@@ -7,7 +7,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 
 public class ObjectTransfer {
-	public static int broadCastListeningPort = 12345;
+	//public static int broadCastListeningPort = 12345;
     public static void sendObject(Socket socket, Object object) throws IOException {
         // Create an ObjectOutputStream to send the object
         ObjectOutputStream outputStream = new ObjectOutputStream(socket.getOutputStream());
@@ -25,7 +25,7 @@ public class ObjectTransfer {
         return inputStream.readObject();
     }
     
-    public static void sendObjectBroadcast(Object obj) {
+    public static void sendObjectBroadcast(Object obj, int port) {
     	try {
             // Serialize the object
             ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
@@ -45,7 +45,7 @@ public class ObjectTransfer {
             
 
             // Create a DatagramPacket with the serialized object
-            DatagramPacket packet = new DatagramPacket(serializedObject, serializedObject.length, broadcastAddress, ObjectTransfer.broadCastListeningPort);
+            DatagramPacket packet = new DatagramPacket(serializedObject, serializedObject.length, broadcastAddress, port);
 
             // Send the packet
             socket.send(packet);
@@ -58,10 +58,10 @@ public class ObjectTransfer {
         }
     }
     
-    public static Object recieveObjectBroadcast() {
+    public static Object recieveObjectBroadcast(int port) {
     	try {
             // Create a UDP socket
-            DatagramSocket socket = new DatagramSocket(ObjectTransfer.broadCastListeningPort); // Listen on the same port
+            DatagramSocket socket = new DatagramSocket(port); // Listen on the same port
 
             // Buffer to store incoming data
             byte[] buffer = new byte[1024];

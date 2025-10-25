@@ -9,6 +9,10 @@ public final class Config {
 
     private static final String DEFAULT_TEST_DIR = "./test";
     private static final String DEFAULT_DOWNLOADS_DIR = "./downloads";
+    private static final String DEFAULT_BROADCAST_LISTENING_PORT = "12345";
+    private static final String DEFAULT_REGISTRATION_PORT = "12346";
+    private static final String DEFAULT_BROADCAST_COUNT = "3";
+    private static final String DEFAULT_REGISTRATION_TIMEOUT = "5000";
 
     private static final Properties PROPERTIES = new Properties();
 
@@ -36,6 +40,22 @@ public final class Config {
         return dir;
     }
 
+    public static int getBroadcastListeningPort() {
+        return Integer.parseInt(PROPERTIES.getProperty("broadcast.listening.port", DEFAULT_BROADCAST_LISTENING_PORT));
+    }
+
+    public static int getRegistrationPort() {
+        return Integer.parseInt(PROPERTIES.getProperty("registration.port", DEFAULT_REGISTRATION_PORT));
+    }
+
+    public static int getBroadcastCount() {
+        return Integer.parseInt(PROPERTIES.getProperty("broadcast.count", DEFAULT_BROADCAST_COUNT));
+    }
+
+    public static int getRegistrationTimeout() {
+        return Integer.parseInt(PROPERTIES.getProperty("registration.timeout", DEFAULT_REGISTRATION_TIMEOUT));
+    }
+
     private static void ensureDirectory(String path) {
         File directory = new File(path);
         if (!directory.exists()) {
@@ -43,5 +63,3 @@ public final class Config {
         }
     }
 }
-
-
