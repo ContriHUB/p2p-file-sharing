@@ -38,28 +38,54 @@ public class Handshake {
                 FileResponse res;
               
                 if (HashtoFD.containsKey(req.FileData.getFileHash())) {
-                    res = new FileResponse(req.RequestingNode, client, true, Handshake.HashtoFD.get(req.FileData.getFileHash()));
+                    FileData storedFile = Handshake.HashtoFD.get(req.FileData.getFileHash());
                     
-                    UserExperience.printStatus("File found, sending response...");
-                    ObjectTransfer.sendObject(socket, res);
+                    // Password Verification
+                    boolean passwordValid = true;
+                    if (storedFile.getPasswordHash() != null) {
+                        // File is password protected
+                        String attemptHash = FileData.hashPassword(req.passwordAttempt);
+                        passwordValid = storedFile.getPasswordHash().equals(attemptHash);
+                        
+                        if (passwordValid) {
+                            UserExperience.printSuccess("Password verified");
+                        } else {
+                            UserExperience.printWarning("Invalid password");
+                        }
+                    }
                     
-                    obj = ObjectTransfer.receiveObject(socket);
-                    TransferRequest treq = (TransferRequest)obj;
                     
-                    TransferResponse tres = new TransferResponse(treq.RequestingNode, client, treq.Port, true);
-                    ObjectTransfer.sendObject(socket, tres);
-                    
-                    socket.close();
-                    
-                    UserExperience.printSeparator();
-                    UserExperience.printStatus("Starting file transfer to " + req.RequestingNode.getPeerIP());
-                    
-                    ConnectionHandlerSequential.sendFile(
-                        tres.RequestingNode.getPeerIP(), 
-                        tres.Port, 
-                        Handshake.HashtoPath.get(treq.Fd.getFileHash()), 
-                        req.pub
-                    );
+                    if (passwordValid) {
+                        // Password is correct or no password required - proceed with transfer
+                        res = new FileResponse(req.RequestingNode, client, true, storedFile);
+                        
+                        UserExperience.printStatus("File found, sending response...");
+                        ObjectTransfer.sendObject(socket, res);
+                        
+                        obj = ObjectTransfer.receiveObject(socket);
+                        TransferRequest treq = (TransferRequest)obj;
+                        
+                        TransferResponse tres = new TransferResponse(treq.RequestingNode, client, treq.Port, true);
+                        ObjectTransfer.sendObject(socket, tres);
+                        
+                        socket.close();
+                        
+                        UserExperience.printSeparator();
+                        UserExperience.printStatus("Starting file transfer to " + req.RequestingNode.getPeerIP());
+                        
+                        ConnectionHandlerSequential.sendFile(
+                            tres.RequestingNode.getPeerIP(), 
+                            tres.Port, 
+                            Handshake.HashtoPath.get(treq.Fd.getFileHash()), 
+                            req.pub
+                        );
+                    } else {
+                        // PASSWORD INCORRECT
+                        res = new FileResponse(req.RequestingNode, client, false, storedFile);
+                        ObjectTransfer.sendObject(socket, res);
+                        socket.close();
+                        UserExperience.printSeparator();
+                    }
                 }
                
             } catch (IOException | ClassNotFoundException e) {
@@ -78,6 +104,13 @@ public class Handshake {
         UserExperience.printStatus("File: " + f.getFileName());
         UserExperience.printStatus("Hash: " + f.getFileHash());
         UserExperience.printStatus("Size: " + UserExperience.formatBytes(f.getFileSize()));
+        
+        //SHOW PASSWORD PROTECTION STATUS 
+        if (f.getPasswordHash() != null) {
+            UserExperience.printStatus("Security: Password protected");
+        } else {
+            UserExperience.printStatus("Security: Public (no password)");
+        }
         
         try {
             Socket socket = new Socket(central.getPeerIP(), central.getPeerPort());

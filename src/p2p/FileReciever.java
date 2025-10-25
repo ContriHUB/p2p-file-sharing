@@ -17,7 +17,8 @@ import utils.UserExperience.TransferStage;
 
 public class FileReciever {
     
-    public static void downloadFile(String fileHash, Node CentralRegistry) {
+    // Added password parameter 
+    public static void downloadFile(String fileHash, Node CentralRegistry, String password) {
         
         UserExperience.printSeparator();
         UserExperience.printStage(TransferStage.CONNECTING);
@@ -48,7 +49,8 @@ public class FileReciever {
                     UserExperience.printStatus("Attempting download from peer " + (i+1) + "/" + res.peers.length);
                     UserExperience.printStatus("Peer: " + potentialPeer.getPeerIP() + ":" + potentialPeer.getPeerPort());
                     
-                    if (FileReciever.downloadFromPeer(potentialPeer, file)) {
+                    // Pass password to downloadFromPeer
+                    if (FileReciever.downloadFromPeer(potentialPeer, file, password)) {
                         UserExperience.printSuccess("Download completed successfully!");
                         downloaded = true;
                         break;
@@ -73,9 +75,11 @@ public class FileReciever {
         }
     }
     
-    public static boolean downloadFromPeer(Node peer, FileData f) {
-        Node two = Handshake.getClient();
-        FileRequest req = new FileRequest(f, two);
+    // Added password parameter
+    public static boolean downloadFromPeer(Node peer, FileData f, String password) {
+        Node two = Handshake.getClient();       
+        // Pass password in FileRequest constructor
+        FileRequest req = new FileRequest(f, two, password);
         
         try {
             UserExperience.printStage(TransferStage.NEGOTIATING);
@@ -93,6 +97,14 @@ public class FileReciever {
             
             Object obj = ObjectTransfer.receiveObject(socket);
             FileResponse res = (FileResponse)obj;
+            
+            // Check if rejected due to wrong password 
+            if (!res.response) {
+                UserExperience.printWarning("Access denied - Invalid password");
+                socket.close();
+                return false;
+            }
+            
             String fileName = res.file.getFileName();
             
             UserExperience.printSuccess("Peer accepted request for: " + fileName);

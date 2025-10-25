@@ -15,6 +15,7 @@ public class FileData implements Serializable{
     private long fileSize; // Size in bytes
     private String fileType; // MIME type or file extension
     private String fileHash; // Checksum or hash for integrity verification
+    private String passwordHash; //SHA-256 hash of Password
 
     // Constructors
     public FileData() {
@@ -77,6 +78,14 @@ public class FileData implements Serializable{
         this.fileHash = fileHash;
     }
 
+    public String getPasswordHash() {
+    return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+    this.passwordHash = passwordHash;
+    }
+
     // Helper method to extract the file extension
     private String getFileExtension(String fileName) {
         int lastDotIndex = fileName.lastIndexOf('.');
@@ -106,6 +115,24 @@ public class FileData implements Serializable{
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException("MD5 algorithm not found.", e);
         }
+    }
+    
+    //Helper method to Hash Password
+    public static String hashPassword(String password) {
+    if (password == null || password.isEmpty()) {
+        return null;
+    }
+    try {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] hashBytes = md.digest(password.getBytes());
+        StringBuilder sb = new StringBuilder();
+        for (byte b : hashBytes) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    } catch (NoSuchAlgorithmException e) {
+        throw new RuntimeException("SHA-256 algorithm not found.", e);
+    }
     }
 
     // toString method for easy debugging

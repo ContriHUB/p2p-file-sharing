@@ -85,6 +85,8 @@ public class FileTesting {
             t.start(); //this thread line will be started for each of the peer
             for(String filePath : files) {
             	FileData f = new FileData(filePath);
+            	// Explicitly set no password 
+            	f.setPasswordHash(null); // No password for tests
                 Handshake.registerFile(f , filePath);
             }
             recieverThread.start();
@@ -97,15 +99,29 @@ public class FileTesting {
 	
 	public static void recieverThread(String []hashes) {
 		Node client = new Node();
-    	client.setPeerIP(SenderIP);
-    	client.setPeerPort(SenderPort);
+    	client.setPeerIP(RecieverIP); // FIXED: Was SenderIP, should be RecieverIP ***
+    	client.setPeerPort(RecieverPort); // FIXED: Was SenderPort, should be RecieverPort ***
     	
     	Node central = new Node();
     	central.setPeerIP(CentralIP);
     	central.setPeerPort(CentralPort);
     	
+    	// Initialize Handshake for receiver
+    	Handshake.setClient(client);
+    	Handshake.setCentralRegistry(central);
+    	Thread t = new Thread(() -> Handshake.start(client.getPeerPort() , client));
+        t.start();
+        
+        // Small delay to ensure receiver is ready
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException e) {
+            e.printStackTrace();
+        }
+    	
     	for(String hash : hashes) {
-    		FileReciever.downloadFile(hash, central);
+    		// Pass null password for test downloads
+    		FileReciever.downloadFile(hash, central, null);
     	}
     	
 	}
