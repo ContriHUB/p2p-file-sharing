@@ -1,149 +1,254 @@
 package p2p;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
 
 import discovery.FileData;
+import discovery.Handshake;
 import discovery.Node;
 import discovery.messages.BroadcastBeacon;
-import utils.UserExperience;
 import utils.Config;
+import utils.UserExperience;
 
+/**
+ * Broadcast file transfer using TCP for reliable delivery
+ * Replaced the old UDP-based implementation
+ */
 public class BroadCastTransfer {
-	
-	public static int broadcastListeningPort = 12345;
-	private static int BUFFER_SIZE = 1024;
-	public static int broadCastCountDefault = 1; //anybody that misses the beacon would miss the file transfer
-	public static int congestionControlSleepTime = 30;
-	public static int congestionControlSleepPacketCount = 400;
-	public static void BroadcastFile(FileData f, Node client , String filePath) {
-		try {
-			
-			
-			
-			BroadcastBeacon beacon = new BroadcastBeacon(f , client);
-			for(int i = 0 ; i < BroadCastTransfer.broadCastCountDefault ; i++) {
-				ObjectTransfer.sendObjectBroadcast(beacon);
-				
-				Thread.sleep(20);
-			}
-			
-			
-			DatagramSocket socket = new DatagramSocket();
-            socket.setBroadcast(true); // Enable broadcasting
-            
-            // Define the broadcast address
-            InetAddress broadcastAddress = InetAddress.getByName("255.255.255.255");
 
-            // Open the file to read
-            File file = new File(filePath);
-            FileInputStream fileInputStream = new FileInputStream(file);
-            byte[] buffer = new byte[BUFFER_SIZE];
-            int bytesRead;
+    /**
+     * Broadcast a file to all interested peers using reliable TCP
+     */
+    public static void BroadcastFile(FileData f, Node client, String filePath) {
+        UserExperience.printSeparator();
+        System.out.println("==> BROADCAST MODE: " + f.getFileName());
+        UserExperience.printStatus("File Hash: " + f.getFileHash());
+        UserExperience.printStatus("File Size: " + UserExperience.formatBytes(f.getFileSize()));
+        UserExperience.printSeparator();
 
-            // Send the file in chunks
-            int sequenceNumber = 0;
-            long totalSize = f.getFileSize();
-            long sentSize = 0;
-            while ((bytesRead = fileInputStream.read(buffer)) != -1) {
-                // Create a packet with the chunk and sequence number
-                ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-                DataOutputStream dataOutputStream = new DataOutputStream(byteArrayOutputStream);
-                dataOutputStream.writeInt(sequenceNumber); // Add sequence number
-                dataOutputStream.write(buffer, 0, bytesRead); // Add the chunk
-                byte[] packetData = byteArrayOutputStream.toByteArray();
+        try {
+            // Step 1: Send beacon to announce file
+            UserExperience.printStatus("Broadcasting announcement beacon...");
+            BroadcastBeacon beacon = new BroadcastBeacon(f, client);
 
-                // Send the packet
-                DatagramPacket packet = new DatagramPacket(packetData, packetData.length, broadcastAddress, BroadCastTransfer.broadcastListeningPort);
-                socket.send(packet);
-                sentSize += bytesRead;
-                sequenceNumber++;
-                
-                UserExperience.printProgressBar(sentSize, totalSize);
-                
-                if(sequenceNumber%BroadCastTransfer.congestionControlSleepPacketCount == 0) {
-                	Thread.sleep(BroadCastTransfer.congestionControlSleepTime);
+            for (int i = 0; i < Config.getBroadcastCount(); i++) {
+                ObjectTransfer.sendObjectBroadcast(beacon, Config.getBroadcastListeningPort());
+                Thread.sleep(100);
+            }
+
+            UserExperience.printSuccess("Beacon sent " + Config.getBroadcastCount() + " times");
+
+            // Step 2: Wait for peers to register
+            UserExperience.printStatus("Waiting " + (Config.getRegistrationTimeout()/1000) + " seconds for peer registrations...");
+            List<PeerRegistration> registeredPeers = collectRegistrations();
+
+            if (registeredPeers.isEmpty()) {
+                UserExperience.printWarning("No peers registered for this broadcast");
+                UserExperience.printSeparator();
+                return;
+            }
+
+            UserExperience.printSuccess(registeredPeers.size() + " peer(s) registered!");
+            UserExperience.printSeparator();
+
+            // Step 3: Send file to each peer via reliable TCP
+            System.out.println("==> Starting file transfers...");
+            int successCount = 0;
+            int failCount = 0;
+
+            for (int i = 0; i < registeredPeers.size(); i++) {
+                PeerRegistration peer = registeredPeers.get(i);
+                UserExperience.printStatus("Peer " + (i+1) + "/" + registeredPeers.size() +
+                        ": " + peer.peerNode.getPeerIP() + ":" + peer.transferPort);
+
+                try {
+                    ConnectionHandlerSequential.sendFile(
+                        peer.peerNode.getPeerIP(),
+                        peer.transferPort,
+                        filePath,
+                        peer.publicKey
+                    );
+                    successCount++;
+                    UserExperience.printSuccess("Transfer complete");
+                } catch (Exception e) {
+                    failCount++;
+                    UserExperience.printWarning("Transfer failed: " + e.getMessage());
+                }
+
+                UserExperience.printSeparator();
+            }
+
+            // Final summary
+            System.out.println("==> BROADCAST COMPLETE");
+            UserExperience.printSuccess("Successful: " + successCount + "/" + registeredPeers.size());
+            if (failCount > 0) {
+                UserExperience.printWarning("Failed: " + failCount + "/" + registeredPeers.size());
+            }
+            UserExperience.printSeparator();
+
+        } catch (InterruptedException e) {
+            System.err.println("Broadcast error: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Receive a broadcast file
+     */
+    public static void RecieveFile(String fileHash) {
+        UserExperience.printSeparator();
+        System.out.println("==> LISTENING FOR BROADCAST: " + fileHash);
+        UserExperience.printStatus("Waiting for beacon...");
+
+        try {
+            // Step 1: Wait for beacon
+            BroadcastBeacon beacon = (BroadcastBeacon) ObjectTransfer.recieveObjectBroadcast(Config.getBroadcastListeningPort());
+
+            if (!beacon.file.getFileHash().equals(fileHash)) {
+                UserExperience.printWarning("Received beacon for different file: " + beacon.file.getFileHash());
+                UserExperience.printSeparator();
+                return;
+            }
+
+            UserExperience.printSuccess("Beacon received!");
+            UserExperience.printStatus("File: " + beacon.file.getFileName());
+            UserExperience.printStatus("Size: " + UserExperience.formatBytes(beacon.file.getFileSize()));
+            UserExperience.printStatus("From: " + beacon.sendingPeer.getPeerIP());
+            UserExperience.printSeparator();
+
+            // Step 2: Register with sender
+            UserExperience.printStatus("Registering with sender...");
+            boolean registered = registerWithSender(beacon.sendingPeer, beacon.file);
+
+            if (!registered) {
+                UserExperience.printWarning("Failed to register with sender");
+                UserExperience.printSeparator();
+                return;
+            }
+
+            UserExperience.printSuccess("Registration successful");
+            UserExperience.printStatus("Waiting for file transfer...");
+            UserExperience.printSeparator();
+
+        } catch (Exception e) {
+            System.err.println("Error receiving broadcast: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Collect peer registrations for the specified timeout period
+     */
+    private static List<PeerRegistration> collectRegistrations() {
+        List<PeerRegistration> peers = new ArrayList<>();
+
+        try (ServerSocket registrationSocket = new ServerSocket(Config.getRegistrationPort())) {
+            registrationSocket.setSoTimeout(Config.getRegistrationTimeout());
+
+            long startTime = System.currentTimeMillis();
+            int peerCount = 0;
+
+            while (System.currentTimeMillis() - startTime < Config.getRegistrationTimeout()) {
+                try {
+                    Socket socket = registrationSocket.accept();
+
+                    Object obj = ObjectTransfer.receiveObject(socket);
+                    if (obj instanceof PeerRegistration) {
+                        PeerRegistration reg = (PeerRegistration) obj;
+                        peers.add(reg);
+                        peerCount++;
+                        System.out.println("[INFO] Peer " + peerCount + " registered: " +
+                                reg.peerNode.getPeerIP() + ":" + reg.transferPort);
+                    }
+
+                    socket.close();
+
+                } catch (java.net.SocketTimeoutException e) {
+                    break;
+                } catch (IOException | ClassNotFoundException e) {
+                    System.err.println("Error accepting registration: " + e.getMessage());
                 }
             }
 
-            // Send an end-of-file packet
-            ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-            DataOutputStream dataOutputStream = new DataOutputStream(byteArrayOutputStream);
-            dataOutputStream.writeInt(-1); // Special sequence number to indicate EOF
-            byte[] eofPacketData = byteArrayOutputStream.toByteArray();
-            DatagramPacket eofPacket = new DatagramPacket(eofPacketData, eofPacketData.length, broadcastAddress, BroadCastTransfer.broadcastListeningPort);
-            socket.send(eofPacket);
+        } catch (IOException e) {
+            System.err.println("Error creating registration socket: " + e.getMessage());
+            e.printStackTrace();
+        }
 
-            System.out.println("File broadcast complete.");
+        return peers;
+    }
 
-            // Clean up
-            fileInputStream.close();
+    /**
+     * Register with the sender to receive the broadcast file
+     */
+    private static boolean registerWithSender(Node sender, FileData file) {
+        try {
+            KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
+            keyPairGenerator.initialize(2048);
+            KeyPair keys = keyPairGenerator.generateKeyPair();
+
+            Node ourNode = Handshake.getClient();
+            int transferPort = findAvailablePort();
+
+            PeerRegistration registration = new PeerRegistration(ourNode, transferPort, keys.getPublic());
+
+            Socket socket = new Socket(sender.getPeerIP(), Config.getRegistrationPort());
+            ObjectTransfer.sendObject(socket, registration);
             socket.close();
-		} catch (IOException | InterruptedException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
-		}
-		
-	}
-	
-	public static void RecieveFile(String fileHash) {
-		BroadcastBeacon beacon = (BroadcastBeacon)ObjectTransfer.recieveObjectBroadcast();
-		
-		long totalSize = beacon.file.getFileSize();
-		
-		if(beacon.file.getFileHash().equals(fileHash)) {
-			try {
-	            // Create a UDP socket
-	            DatagramSocket socket = new DatagramSocket(BroadCastTransfer.broadcastListeningPort);
 
-	            // Open the file to write
-	            String outputFilePath = new java.io.File(Config.getDownloadsDir(), beacon.file.getFileName()).getPath();
-	            FileOutputStream fileOutputStream = new FileOutputStream(outputFilePath);
-	            byte[] buffer = new byte[BUFFER_SIZE];
-	            long recvSize = 0;
-	            // Receive packets and write to file
-	            while (true) {
-	                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
-	                socket.receive(packet);
+            // Start listening for the file transfer
+            Thread receiverThread = new Thread(() -> {
+                String fileName = file.getFileName();
+                String filePath = new java.io.File(Config.getDownloadsDir(), fileName).getPath();
 
-	                // Extract sequence number and data
-	                ByteArrayInputStream byteArrayInputStream = new ByteArrayInputStream(packet.getData());
-	                DataInputStream dataInputStream = new DataInputStream(byteArrayInputStream);
-	                int sequenceNumber = dataInputStream.readInt();
+                try {
+                    ConnectionHandlerSequential.receiveFile(transferPort, filePath, keys.getPrivate());
+                    Handshake.registerFile(file, filePath);
+                } catch (Exception e) {
+                    System.err.println("Error receiving broadcast file: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            });
+            receiverThread.start();
 
-	                if (sequenceNumber == -1) {
-	                    // End-of-file packet received
-	                    System.out.println("End of file received.");
-	                    break;
-	                }
+            return true;
 
-	                // Write the chunk to the file
-	                int bytesRead = packet.getLength() - 4; // Subtract 4 bytes for the sequence number
-	                byte[] chunk = new byte[bytesRead];
-	                dataInputStream.readFully(chunk);
-	                fileOutputStream.write(chunk);
-	                recvSize += bytesRead;
-	                
-	                UserExperience.printProgressBar(recvSize, totalSize);
-	                
-	            }
+        } catch (IOException | NoSuchAlgorithmException e) {
+            System.err.println("Registration error: " + e.getMessage());
+            e.printStackTrace();
+            return false;
+        }
+    }
 
-	            // Clean up
-	            fileOutputStream.close();
-	            socket.close();
-	        } catch (Exception e) {
-	            e.printStackTrace();
-	        }
+    /**
+     * Find an available port for receiving
+     */
+    private static int findAvailablePort() {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            return 8000 + (int)(Math.random() * 2000);
+        }
+    }
 
-		}
-	}
+    /**
+     * Inner class to hold peer registration information
+     */
+    static class PeerRegistration implements java.io.Serializable {
+        Node peerNode;
+        int transferPort;
+        java.security.PublicKey publicKey;
+
+        public PeerRegistration(Node node, int port, java.security.PublicKey key) {
+            this.peerNode = node;
+            this.transferPort = port;
+            this.publicKey = key;
+        }
+    }
 }

@@ -113,7 +113,7 @@ public class Main {
 
                 
                 Scanner scanner = new Scanner(System.in);
-                System.out.print("Enter command (upload <FilePath> or download <FileHash>): ");
+                System.out.print("Enter command (upload <FilePath>|download <FileHash>| broadcastfile <FilePath> |broadcastrecieve <FileHash>): ");
                 
                 while (true) {
                     

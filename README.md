@@ -31,11 +31,26 @@
 1. Run the peer command as shown above.
 2. Use the following command to download a file:
    ```bash
-   download
+   download <!FILEHASH!>
    ```
 
 ---
 
+## Broadcasting Files
+1. Run the peer command as shown above.
+2. Use the following command to broadcast a file:
+
+    ```bash
+   broadcastfile <!FILEPATHINOS!>
+   ```
+
+## Reciving Broadcast Files
+1. Run the peer command as shown above.
+2. Use the following command to receive a broadcast file:
+
+    ```bash
+   broadcastrecieve <!FILEHASH!>
+   ```
 ## How to Test
 1. In the `test` directory, add a file containing the paths of all the files to be tested.
 2. Run the following command to start testing:
