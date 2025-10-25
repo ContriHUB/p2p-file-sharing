@@ -139,14 +139,26 @@ public class Main {
                     switch (command.toLowerCase()) {
                         case "upload":
                             // Start a new thread for upload
-                        	FileData fileupload = new FileData(argument);
-                        	System.out.println("The Hash of the File is " + fileupload.getFileHash());
-                            Handshake.registerFile(fileupload , argument);
-                            break;
+                        	String filePath = argument;
+    						FileData fileupload = new FileData(filePath);
+    
+    						System.out.print("Set password for this file? (leave empty for no password): ");
+							String password = scanner.nextLine().trim();
+    
+    						if (!password.isEmpty()) {
+        						fileupload.setPasswordHash(FileData.hashPassword(password));
+        						System.out.println("Password protection enabled");
+    							}
+    
+    						System.out.println("The Hash of the File is " + fileupload.getFileHash());
+    						Handshake.registerFile(fileupload , filePath);
+    						break;
                         case "download":
-                            // Start a new thread for download
-                            FileReciever.downloadFile(argument, central);
-                            
+							// Start a new thread for download
+    						System.out.print("File password (leave empty if none): ");
+    						String downloadPassword = scanner.nextLine().trim();
+    						FileReciever.downloadFile(argument, central, downloadPassword);
+							                            
                             break;
                         case "broadcastfile":
                         	FileData f = new FileData(argument);

@@ -10,8 +10,11 @@ public class FileRequest implements Serializable{
 	public FileData FileData;
 	public Node RequestingNode;
 	public PublicKey pub;
-	public FileRequest(FileData f , Node n){
-		this.FileData = f;
-		this.RequestingNode = n;
+	public String passwordAttempt; 
+	
+	public FileRequest(FileData f , Node n , String password) { 
+    this.FileData = f;
+    this.RequestingNode = n;
+    this.passwordAttempt = password;
 	}
 }
